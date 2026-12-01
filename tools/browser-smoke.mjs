@@ -14,6 +14,7 @@ const screenshots = process.env.TONEWEFT_SCREENSHOT_DIR;
 const problems = [];
 const assets = new Set();
 const allowedAssets = new Set(['', 'index.html', 'style.css', 'mark.svg', 'favicon.ico', 'web/app.mjs',
+  'web/demo-previews.mjs','web/playback.mjs','assets/demo-filtered.wav',
   'web/worker.mjs', 'web/plot.mjs', 'core/palette.mjs', 'core/spectrum.mjs', 'core/scan.mjs','core/wav.mjs', 'assets/demo.wav', 'assets/demo.json']);
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const near = (value, expected, tolerance) =>

@@ -553,3 +553,28 @@ dialog::backdrop {
     scroll-behavior: auto !important;
   }
 }
+
+#pcmBar[hidden],
+audio[hidden],
+#pcmBar [hidden] {
+  display: none !important;
+}
+#pcmBar .buttons {
+  align-items: center;
+  gap: 8px;
+}
+#pcmSeek {
+  flex: 1;
+  min-width: 72px;
+  width: auto;
+}
+#pcmClock {
+  font: 12px var(--mono);
+}
+#pcmNote {
+  font-size: 12px;
+  color: var(--muted);
+}
+#pcmFile {
+  color: var(--accent);
+}

@@ -21,7 +21,7 @@ const server = createServer(async (req, res) => {
     const pathname = new URL(req.url, 'http://localhost').pathname;
     const path = pathname === '/' ? 'index.html' : decodeURIComponent(pathname.slice(1));
     if (
-      !/^(?:index\.html|style\.css|mark\.svg|(?:web|core)\/[a-z][\w-]*\.mjs|assets\/demo\.(?:wav|json)|docs\/[\w-]+\.png)$/.test(
+      !/^(?:index\.html|style\.css|mark\.svg|(?:web|core)\/[a-z][\w-]*\.mjs|assets\/(?:demo\.(?:wav|json)|demo-filtered\.wav)|docs\/[\w-]+\.png)$/.test(
         path
       )
     )

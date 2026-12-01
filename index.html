@@ -89,6 +89,14 @@
             </div>
             <canvas id="wave" aria-label="全曲波形"></canvas
             ><audio controls preload="metadata" id="audio" aria-label="对照播放器"></audio>
+            <div id="pcmBar" hidden>
+              <div class="buttons">
+                <button id="pcmPlay">播放</button
+                ><input id="pcmSeek" type="range" aria-label="试听位置" /><output id="pcmClock"></output
+                ><a id="pcmFile" download hidden>保存当前试听版 WAV ↓</a>
+              </div>
+              <p id="pcmNote" role="status"></p>
+            </div>
           </section>
         </section>
         <aside>
@@ -137,12 +145,15 @@
         <div class="scanHead">
           <div>
             <h2 id="scanTitle">查找持续音</h2>
-            <p>从原音里找一段时间内频率稳定、比旁边频带突出的声音。长音符和持续的干扰都可能出现在这里。</p>
+            <p>
+              从原音里找一段时间内频率稳定、比旁边频带突出的声音。长音符和持续的干扰都可能出现在这里。
+            </p>
           </div>
           <div class="scanControls">
             <label
               >至少持续
-              <input id="minDuration" type="number" min="0.05" max="3600" step="any" value="0.7" /> 秒</label
+              <input id="minDuration" type="number" min="0.05" max="3600" step="any" value="0.7" />
+              秒</label
             >
             <button id="scan">扫描原音</button>
           </div>

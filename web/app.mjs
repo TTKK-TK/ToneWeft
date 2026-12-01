@@ -1,4 +1,5 @@
 import { mountSpectrum, drawWave } from './plot.mjs';
+import { createPlayback } from './playback.mjs';
 
 const el = (id) => document.getElementById(id),
   audio = el('audio');
@@ -6,6 +7,7 @@ const fmt = (n, d = 2) => Number(n.toFixed(d)).toString();
 const db = (n) => (n < 0 ? '−' : '+') + Math.abs(n).toFixed(2) + ' dB';
 const s = {
   name: '',
+  isDemo: false,
   meta: null,
   worker: null,
   candidate: null,
@@ -33,7 +35,16 @@ const s = {
   scanResults: [],
   scanChoice: null,
 };
-let playbackToken = 0;
+const previewBlobs = new Map();
+const playback = createPlayback(audio, {
+  bar: el('pcmBar'),
+  play: el('pcmPlay'),
+  slider: el('pcmSeek'),
+  clock: el('pcmClock'),
+  note: el('pcmNote'),
+  localFile: el('pcmFile'),
+  onTime: (t) => plot.cursor(t),
+});
 const masksMax = 64;
 function message(text, error = false) {
   el('status').textContent = text;
@@ -82,7 +93,7 @@ function checkMask(m) {
 }
 function setFields(m) {
   for (const id of ['start', 'end', 'low', 'high']) {
-    const limit = id === 'end' ? s.meta.duration : id === 'high' ? s.meta.sampleRate/2 : Infinity;
+    const limit = id === 'end' ? s.meta.duration : id === 'high' ? s.meta.sampleRate / 2 : Infinity;
     el(id).value = String(Math.min(limit, Number(m[id].toFixed(6))));
   }
 }
@@ -177,7 +188,7 @@ function previewCandidate(i) {
   showSpectrum();
   requestProbe();
   if (s.listen !== 'before') setListen('before', true, c.start);
-  else if (audio.readyState >= 1) audio.currentTime = c.start;
+  else playback.seek(c.start);
   el('scanStatus').textContent =
     '预览 ' +
     fmt(c.frequency, 1) +
@@ -267,26 +278,27 @@ function change(next, history = true) {
   schedule();
 }
 function urlFor(bytes) {
-  return URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
+  const blob = new Blob([bytes], { type: 'audio/wav' }),
+    url = URL.createObjectURL(blob);
+  previewBlobs.set(url, blob);
+  return url;
+}
+function releasePreview(url) {
+  previewBlobs.delete(url);
+  URL.revokeObjectURL(url);
 }
 function replaceAudio(url, keep, seek) {
-  if (!url) return;
-  const previous = seek ?? (keep ? audio.currentTime : 0),
-    isPlaying = keep && !audio.paused && !audio.ended,
-    token = ++playbackToken;
-  audio.pause();
-  audio.onloadedmetadata = () => {
-    if (token !== playbackToken) return;
-    try {
-      audio.currentTime = Math.max(
-        0,
-        Math.min(previous, Number.isFinite(audio.duration) ? audio.duration : previous)
-      );
-    } catch {}
-    if (isPlaying) audio.play().catch(() => {});
-  };
-  audio.src = url;
-  audio.load();
+  const blob = previewBlobs.get(url);
+  if (!blob) return;
+  playback.switchTo(
+    {
+      url,
+      blob,
+      demo: s.isDemo,
+      name: s.listen === 'before' ? 'toneweft-original.wav' : 'toneweft-edited.wav',
+    },
+    { keep, seek }
+  );
 }
 function setListen(kind, keep = true, seek) {
   const url = kind === 'before' ? s.originalURL : s.processedURL;
@@ -337,7 +349,7 @@ function handleActive(m) {
       s.busy = false;
       if (s.queued) dispatch();
       else {
-        if (s.processedURL) URL.revokeObjectURL(s.processedURL);
+        if (s.processedURL) releasePreview(s.processedURL);
         s.processedURL = null;
       }
     }
@@ -353,7 +365,7 @@ function handleActive(m) {
     const old = s.processedURL;
     s.processedURL = urlFor(m.preview);
     if (s.listen === 'after') setListen('after');
-    if (old) URL.revokeObjectURL(old);
+    if (old) releasePreview(old);
     showSpectrum();
     measures(m.point);
     message(s.name + ' · ' + s.masks.length + ' 个选区，处理完成。');
@@ -402,13 +414,14 @@ async function openSource(makeFile, name, example) {
         buttons();
       };
       s.worker.onmessage = ({ data }) => handleActive(data);
-      if (s.processedURL) URL.revokeObjectURL(s.processedURL);
+      if (s.processedURL) releasePreview(s.processedURL);
       const old = s.originalURL;
       s.originalURL = urlFor(m.preview);
       s.processedURL = null;
       s.meta = m.meta;
       clearScan();
       s.name = name;
+      s.isDemo = example;
       s.peaks = m.peaks;
       s.past = [];
       s.future = [];
@@ -445,7 +458,7 @@ async function openSource(makeFile, name, example) {
       showSpectrum();
       measures(null);
       setListen('before', false);
-      if (old) URL.revokeObjectURL(old);
+      if (old) releasePreview(old);
       plot.cursor(0);
       drawWave(el('wave'), s.peaks);
       listMasks();
@@ -589,7 +602,7 @@ el('maskFile').onchange = async () => {
     const checked = masks.map(checkMask);
     if (data.fftSize !== undefined) {
       if (![512, 1024, 2048, 4096].includes(data.fftSize)) throw Error('该 FFT 长度在工作台中不可用。');
-      if(s.fft!==data.fftSize)clearScan();
+      if (s.fft !== data.fftSize) clearScan();
       s.fft = data.fftSize;
       el('fft').value = String(s.fft);
     }
@@ -598,7 +611,6 @@ el('maskFile').onchange = async () => {
     message('选区文件无效：' + e.message, true);
   }
 };
-audio.ontimeupdate = () => plot.cursor(audio.currentTime);
 new ResizeObserver(() => drawWave(el('wave'), s.peaks)).observe(el('wave'));
 buttons();
 demo();
