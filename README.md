@@ -2,7 +2,9 @@
 
 在频谱上框住一声尖响，降低它的音量，再切换 A、B 听差别。ToneWeft 在本机处理 WAV，可以把改过的声音导出，也可以把选区交给命令行重用。
 
-**[打开频谱编辑台](https://ttkk-tk.github.io/ToneWeft/)**　·　[下载原创样曲《铜阶》](assets/demo.wav)　·　[频谱算法](docs/DSP.md)　·　[命令行](docs/CLI.md)
+**[打开频谱编辑台](https://ttkk-tk.github.io/ToneWeft/)**　·　[下载原创样曲《铜阶》](assets/demo.wav)　·　[频谱算法](docs/DSP.md)　·　[命令行](docs/CLI.md)　·　[浏览器实测](docs/BROWSER.md)
+
+![《铜阶》的频谱编辑界面。选区覆盖第 2 至 5 秒的 1500 Hz 尖音，测量面板显示衰减 30 dB。](docs/workbench.png)
 
 ## 先听哪一段
 
