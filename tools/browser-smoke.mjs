@@ -14,7 +14,7 @@ const screenshots = process.env.TONEWEFT_SCREENSHOT_DIR;
 const problems = [];
 const assets = new Set();
 const allowedAssets = new Set(['', 'index.html', 'style.css', 'mark.svg', 'favicon.ico', 'web/app.mjs',
-  'web/worker.mjs', 'web/plot.mjs', 'core/palette.mjs', 'core/spectrum.mjs', 'core/wav.mjs', 'assets/demo.wav', 'assets/demo.json']);
+  'web/worker.mjs', 'web/plot.mjs', 'core/palette.mjs', 'core/spectrum.mjs', 'core/scan.mjs','core/wav.mjs', 'assets/demo.wav', 'assets/demo.json']);
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const near = (value, expected, tolerance) =>
   assert.ok(Math.abs(value - expected) <= tolerance, `Expected ${expected} ±${tolerance}, observed ${value}`);
@@ -229,6 +229,61 @@ async function customAudio(page) {
   assert.equal(sha256(await readDownload(page, '#save', 'toneweft-edited.wav')), sha256(outputBytes));
 }
 
+async function scanAudio(page) {
+  const name = 'toneweft-private-unknown.wav';
+  await page
+    .locator('#file')
+    .setInputFiles({
+      name,
+      mimeType: 'audio/wav',
+      buffer: await readFile(join(root, 'assets', 'demo.wav')),
+    });
+  await ready(page, 0, name);
+  await page.locator('#fft').selectOption('1024');
+  await ready(page, 0, name);
+  await page.locator('#scan').click();
+  await page.locator('#candidates button').first().waitFor();
+  const first = page.locator('#candidates li').first();
+  assert.match(await first.innerText(), /1500 Hz/);
+  assert.match(await first.innerText(), /dBFS/);
+  if (screenshots)
+    await page
+      .locator('.scanner')
+      .screenshot({ path: join(screenshots, 'scan.png'), animations: 'disabled' });
+  await first.getByRole('button').focus();
+  await page.keyboard.press('Enter');
+  assert.equal(
+    await page.locator('#masks li').count(),
+    0,
+    'scan and preview leave the source untouched'
+  );
+  assert.equal(await page.locator('#useCandidate').isEnabled(), true);
+  near((await mediaState(page)).time, 2, 0.05);
+  await page.locator('#useCandidate').click();
+  await ready(page, 1, name);
+  near(await gainReading(page), -18, 0.15);
+  await page.locator('#undo').click();
+  await ready(page, 0, name);
+  near(await gainReading(page), 0, 0.05);
+  await page.locator('#fft').selectOption('2048');
+  await ready(page, 0, name);
+  assert.equal(await page.locator('#candidates li').count(), 0);
+  await page.locator('#minDuration').fill('0');
+  await page.locator('#scan').click();
+  assert.match(await page.locator('#scanStatus').innerText(), /0.05/);
+  await page.locator('#minDuration').fill('.7');
+  await page.locator('#scan').click();
+  const silent = Buffer.from(encodeWav([new Float32Array(16000)], 16000));
+  await page
+    .locator('#file')
+    .setInputFiles({ name: 'quiet.wav', mimeType: 'audio/wav', buffer: silent });
+  await ready(page, 0, 'quiet.wav');
+  assert.equal(await page.locator('#candidates li').count(), 0);
+  await page.locator('#scan').click();
+  await page.waitForFunction(() => document.querySelector('#scanStatus').textContent.includes('未找到'));
+  assert.equal(await page.locator('#useCandidate').isVisible(), false);
+}
+
 try {
   const require = createRequire(import.meta.url);
   const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -249,11 +304,15 @@ try {
   console.log('PASS real Chromium WAV decode, seeking and paused/playing A/B transport continuity');
   await plotsAndMasks(page);
   await customAudio(page);
+  await scanAudio(page);
+  console.log('PASS blind scan of imported audio, spectrum preview, explicit mask, undo, FFT invalidation and replacement with silence');
   console.log('PASS masked WAV measurement, canvas/pointer/keyboard, undo/redo, JSON round-trip and rejected inputs');
   for (const width of [320, 390]) {
     const phone = await newPage(url, { width, height: 844 });
     await fixture(phone);
     await phone.locator('#range').selectOption('2000');
+    await phone.locator('#scan').click();await phone.locator('#candidates button').first().waitFor();
+    await phone.locator('#candidates button').first().click();assert.equal(await phone.locator('#masks li').count(),1);
     const geometry = await phone.evaluate(() => ({
       width: document.documentElement.clientWidth, content: document.documentElement.scrollWidth,
       plot: document.querySelector('#overlay').getBoundingClientRect().width,

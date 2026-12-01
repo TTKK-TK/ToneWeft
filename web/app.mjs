@@ -28,6 +28,10 @@ const s = {
   future: [],
   point: null,
   pointData: null,
+  scanId: 0,
+  scanning: false,
+  scanResults: [],
+  scanChoice: null,
 };
 let playbackToken = 0;
 const masksMax = 64;
@@ -77,7 +81,10 @@ function checkMask(m) {
   return { start, end, low, high, gainDb, fadeTime, fadeHz };
 }
 function setFields(m) {
-  for (const id of ['start', 'end', 'low', 'high']) el(id).value = String(Number(m[id].toFixed(6)));
+  for (const id of ['start', 'end', 'low', 'high']) {
+    const limit = id === 'end' ? s.meta.duration : id === 'high' ? s.meta.sampleRate/2 : Infinity;
+    el(id).value = String(Math.min(limit, Number(m[id].toFixed(6))));
+  }
 }
 function overlay() {
   let draft = null;
@@ -101,6 +108,7 @@ const plot = mountSpectrum(el('spectrogram'), el('overlay'), {
   },
   onSelection: (m) => {
     if (!s.meta) return;
+    clearPreview();
     setFields(m);
     overlay();
     message('选区已填入右侧，点「加入处理」即可试听。');
@@ -135,6 +143,89 @@ function buttons() {
   el('save').disabled = !s.processedURL || s.busy || s.queued || s.loading;
   el('saveMasks').disabled = el('openMasks').disabled = !s.meta;
   el('listen').querySelector('[data-audio="after"]').disabled = !s.processedURL || s.busy || s.queued;
+  el('scan').disabled = !s.meta || s.loading || s.busy || s.queued || s.scanning;
+  el('useCandidate').hidden = s.scanChoice === null;
+  el('useCandidate').disabled = s.scanChoice === null || s.loading || s.masks.length >= masksMax;
+}
+function clearPreview() {
+  s.scanChoice = null;
+  for (const button of el('candidates').querySelectorAll('button'))
+    button.setAttribute('aria-pressed', 'false');
+  buttons();
+}
+function clearScan() {
+  s.scanId++;
+  s.scanning = false;
+  s.scanResults = [];
+  clearPreview();
+  el('candidates').replaceChildren();
+  el('scanStatus').textContent = '';
+}
+function previewCandidate(i) {
+  const c = s.scanResults[i];
+  if (!c || s.loading) return;
+  s.scanChoice = i;
+  const list = el('candidates').querySelectorAll('button');
+  for (const [index, button] of list.entries()) button.setAttribute('aria-pressed', String(index === i));
+  setFields(c.mask);
+  el('gain').value = String(c.mask.gainDb);
+  el('gainText').textContent = c.mask.gainDb + ' dB';
+  s.point = { time: (c.start + c.end) / 2, frequency: c.frequency };
+  s.view = 'before';
+  chosen('view', 'view', 'before');
+  if (c.frequency > limitedBand()) el('range').value = 'all';
+  showSpectrum();
+  requestProbe();
+  if (s.listen !== 'before') setListen('before', true, c.start);
+  else if (audio.readyState >= 1) audio.currentTime = c.start;
+  el('scanStatus').textContent =
+    '预览 ' +
+    fmt(c.frequency, 1) +
+    ' Hz，播放器已定位到 ' +
+    fmt(c.start, 3) +
+    ' 秒。当前选区建议衰减 ' +
+    c.mask.gainDb +
+    ' dB。';
+  buttons();
+}
+function showCandidates(result) {
+  s.scanning = false;
+  s.scanChoice = null;
+  s.scanResults = result.candidates;
+  const list = el('candidates');
+  list.replaceChildren();
+  for (const [i, c] of result.candidates.entries()) {
+    const row = document.createElement('li'),
+      freq = document.createElement('strong'),
+      details = document.createElement('small'),
+      button = document.createElement('button');
+    freq.textContent = fmt(c.frequency, 1) + ' Hz';
+    details.textContent =
+      fmt(c.start, 3) +
+      '–' +
+      fmt(c.end, 3) +
+      ' 秒 · 平均 ' +
+      db(c.meanDbFS) +
+      'FS · 高出附近频带 ' +
+      fmt(c.meanProminenceDb, 1) +
+      ' dB';
+    button.textContent = '预览选区';
+    button.setAttribute('aria-pressed', 'false');
+    button.setAttribute('aria-label', '预览 ' + fmt(c.frequency, 1) + ' Hz 候选');
+    button.onclick = () => previewCandidate(i);
+    row.append(freq, details, button);
+    list.append(row);
+  }
+  el('scanStatus').textContent = result.totalCandidates
+    ? '找到 ' +
+      result.totalCandidates +
+      ' 段，按有效持续时间排列，显示 ' +
+      result.candidates.length +
+      ' 段。'
+    : '当前条件下未找到持续音。可以缩短最短持续时间再试。';
+  if (result.analysisFrames < result.availableFrames)
+    el('scanStatus').textContent += ' 本次按约 ' + fmt(result.observationStep, 3) + ' 秒间隔抽帧。';
+  buttons();
 }
 function listMasks() {
   const list = el('masks');
@@ -178,9 +269,9 @@ function change(next, history = true) {
 function urlFor(bytes) {
   return URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
 }
-function replaceAudio(url, keep) {
+function replaceAudio(url, keep, seek) {
   if (!url) return;
-  const previous = keep ? audio.currentTime : 0,
+  const previous = seek ?? (keep ? audio.currentTime : 0),
     isPlaying = keep && !audio.paused && !audio.ended,
     token = ++playbackToken;
   audio.pause();
@@ -197,13 +288,13 @@ function replaceAudio(url, keep) {
   audio.src = url;
   audio.load();
 }
-function setListen(kind, keep = true) {
+function setListen(kind, keep = true, seek) {
   const url = kind === 'before' ? s.originalURL : s.processedURL;
   if (!url) return;
   s.listen = kind;
   chosen('listen', 'audio', kind);
   el('listenLabel').textContent = kind === 'before' ? '原音' : '处理后';
-  replaceAudio(url, keep);
+  replaceAudio(url, keep, seek);
 }
 function schedule() {
   if (!s.worker || !s.meta) return;
@@ -227,6 +318,16 @@ function dispatch() {
   });
 }
 function handleActive(m) {
+  if (m.type === 'scanned' || (m.type === 'error' && m.operation === 'scan')) {
+    if (m.id !== s.scanId) return;
+    if (m.type === 'scanned') showCandidates(m.result);
+    else {
+      s.scanning = false;
+      el('scanStatus').textContent = '扫描失败：' + m.message;
+      buttons();
+    }
+    return;
+  }
   if (m.type === 'probe') {
     if (m.id === s.probeId) measures(m.point);
     return;
@@ -296,6 +397,7 @@ async function openSource(makeFile, name, example) {
       s.worker.onerror = (e) => {
         s.busy = false;
         s.queued = false;
+        clearScan();
         message('音频工作线程停止：' + e.message, true);
         buttons();
       };
@@ -305,6 +407,7 @@ async function openSource(makeFile, name, example) {
       s.originalURL = urlFor(m.preview);
       s.processedURL = null;
       s.meta = m.meta;
+      clearScan();
       s.name = name;
       s.peaks = m.peaks;
       s.past = [];
@@ -400,16 +503,45 @@ for (const b of el('listen').querySelectorAll('button'))
 el('range').onchange = showSpectrum;
 el('fft').onchange = () => {
   s.fft = Number(el('fft').value);
+  clearScan();
   schedule();
+};
+el('minDuration').oninput = clearScan;
+el('scan').onclick = () => {
+  const field = el('minDuration'),
+    minDuration = field.valueAsNumber;
+  if (!field.checkValidity() || !Number.isFinite(minDuration)) {
+    el('scanStatus').textContent = '最短持续时间请填 0.05 至 3600 秒。';
+    return;
+  }
+  clearScan();
+  s.scanning = true;
+  buttons();
+  el('scanStatus').textContent = '正在扫描原音…';
+  s.worker.postMessage({ type: 'scan', id: s.scanId, fftSize: s.fft, minDuration });
+};
+function addDraft() {
+  const c = s.scanResults[s.scanChoice];
+  const mask = checkMask(c ? c.mask : fieldMask());
+  if (s.masks.length >= masksMax) return;
+  if (c) {
+    clearPreview();
+    el('scanStatus').textContent = '已加入 ' + fmt(c.frequency, 1) + ' Hz 的选区，可以切换 A、B 试听。';
+  }
+  change([...s.masks, mask]);
+}
+el('useCandidate').onclick = () => {
+  if (s.scanChoice !== null) addDraft();
 };
 for (const id of ['start', 'end', 'low', 'high', 'gain'])
   el(id).oninput = () => {
+    clearPreview();
     el('gainText').textContent = el('gain').value + ' dB';
     overlay();
   };
 el('add').onclick = () => {
   try {
-    change([...s.masks, checkMask(fieldMask())]);
+    addDraft();
   } catch (e) {
     message(e.message, true);
   }
@@ -457,6 +589,7 @@ el('maskFile').onchange = async () => {
     const checked = masks.map(checkMask);
     if (data.fftSize !== undefined) {
       if (![512, 1024, 2048, 4096].includes(data.fftSize)) throw Error('该 FFT 长度在工作台中不可用。');
+      if(s.fft!==data.fftSize)clearScan();
       s.fft = data.fftSize;
       el('fft').value = String(s.fft);
     }

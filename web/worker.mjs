@@ -1,5 +1,6 @@
 import { decodeWav, encodeWav, WAV_LIMITS } from '../core/wav.mjs';
 import { analyzeSpectrum, applyMasks, probeSpectrum } from '../core/spectrum.mjs';
+import { scanTones } from '../core/scan.mjs';
 
 let audio, processed, originalSpectrum, lastFFT;
 function waveform(channels, width = 800) {
@@ -78,6 +79,11 @@ self.onmessage = async ({ data: m }) => {
         },
         [preview.buffer]
       );
+    } else if (m.type === 'scan' && audio) {
+      const result = scanTones(audio.channels, audio.sampleRate, {
+        fftSize: m.fftSize, minDuration: m.minDuration,
+      });
+      self.postMessage({ type: 'scanned', id: m.id, result });
     } else if (m.type === 'probe' && audio && processed) {
       self.postMessage({ type: 'probe', id: m.id, point: probe(m.point, m.fftSize) });
     }

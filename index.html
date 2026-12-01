@@ -133,6 +133,24 @@
         </aside>
       </div>
       <p id="status" role="status">正在读取示例…</p>
+      <section class="scanner" aria-labelledby="scanTitle">
+        <div class="scanHead">
+          <div>
+            <h2 id="scanTitle">查找持续音</h2>
+            <p>从原音里找一段时间内频率稳定、比旁边频带突出的声音。长音符和持续的干扰都可能出现在这里。</p>
+          </div>
+          <div class="scanControls">
+            <label
+              >至少持续
+              <input id="minDuration" type="number" min="0.05" max="3600" step="any" value="0.7" /> 秒</label
+            >
+            <button id="scan">扫描原音</button>
+          </div>
+        </div>
+        <p id="scanStatus" role="status" aria-live="polite"></p>
+        <ol id="candidates" aria-label="持续音候选"></ol>
+        <button id="useCandidate" disabled hidden>将预览选区加入处理</button>
+      </section>
       <section class="exports">
         <div>
           <h2>导出处理结果</h2>
