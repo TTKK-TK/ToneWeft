@@ -105,6 +105,29 @@ function amplitudeSquared(plan, bin) {
 
 const dbFromPower = power => Math.max(SPECTRUM_LIMITS.floorDb, 10 * Math.log10(power));
 
+/** Visit bounded, evenly distributed frames including both ends. The calibrated
+ * max-channel power vector is reused and must be consumed before returning. */
+export function visitPowerFrames(channels, sampleRate, fftSize, visit) {
+  const g = geometry(channels, sampleRate, fftSize);
+  // Long recordings can have unvisited samples between FFT frames.
+  for (const channel of channels) for (const x of channel) {
+    if (!Number.isFinite(x)) throw new RangeError('Non-finite PCM sample.');
+  }
+  const count = Math.min(g.frames, 8192, Math.floor(6_000_000 / g.bins));
+  const spacing = (count > 1 ? (g.frames - 1) / (count - 1) : 1) * g.frameStep;
+  const plan = makePlan(fftSize), powers = new Float64Array(g.bins);
+  for (let j = 0; j < count; j++) {
+    const frame = count === 1 ? 0 : Math.round(j * (g.frames - 1) / (count - 1));
+    powers.fill(0);
+    for (const channel of channels) {
+      readFrame(plan, channel, frame * g.hopSize - fftSize / 2);
+      for (let k = 0; k < g.bins; k++) powers[k] = Math.max(powers[k], amplitudeSquared(plan, k));
+    }
+    visit(powers, j, frame * g.frameStep, spacing);
+  }
+  return {...g, analyzedFrames: count, observationStep: spacing};
+}
+
 export function analyzeSpectrum(channels, sampleRate, { fftSize = 1024, maxColumns = 320, maxRows = 192 } = {}) {
   const g = geometry(channels, sampleRate, fftSize);
   if (!Number.isSafeInteger(maxColumns) || !Number.isSafeInteger(maxRows) || maxColumns < 1 || maxRows < 1) {
