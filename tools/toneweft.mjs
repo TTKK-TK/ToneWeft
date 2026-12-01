@@ -5,12 +5,14 @@ import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { deflateSync } from 'node:zlib';
 import { colorAt } from '../core/palette.mjs';
+import { scanTones, SCAN_DEFAULTS } from '../core/scan.mjs';
 import { analyzeSpectrum, applyMasks, probeSpectrum, SPECTRUM_LIMITS } from '../core/spectrum.mjs';
 import { decodeWav, encodeWav, WAV_LIMITS } from '../core/wav.mjs';
 
 const help = `ToneWeft · local WAV spectrogram and rectangular gain masks
 
 node tools/toneweft.mjs inspect INPUT.wav [--time SECONDS --frequency HZ] [--fft-size N]
+node tools/toneweft.mjs scan INPUT.wav [--min-duration SECONDS] [--gap SECONDS] [--prominence DB] [--min-db=-55] [--limit N] [--fft-size N]
 node tools/toneweft.mjs render INPUT.wav --masks MASKS.json --out RESULT.wav [--fft-size N]
 node tools/toneweft.mjs spectrogram INPUT.wav --out IMAGE.png [--columns N] [--rows N] [--fft-size N]
 
@@ -20,6 +22,7 @@ Use -- before a positional filename that starts with a dash. Run a command with 
 `;
 const flags = {
   inspect: ['time', 'frequency', 'fft-size'],
+  scan: ['min-duration', 'gap', 'prominence', 'min-db', 'limit', 'fft-size'],
   render: ['masks', 'out', 'fft-size'],
   spectrogram: ['out', 'columns', 'rows', 'fft-size'],
 };
@@ -28,7 +31,7 @@ function argumentsFor(args) {
   if (args[0] === '--help' || args[0] === '-h') return null;
   const [command, ...rest] = args;
   if (!Object.hasOwn(flags, command))
-    throw new Error('Expected inspect, render or spectrogram. Use --help for syntax.');
+    throw new Error('Expected inspect, scan, render or spectrogram. Use --help for syntax.');
   const options = Object.fromEntries(flags[command].map((name) => [name, { type: 'string' }]));
   options.help = { type: 'boolean', short: 'h' };
   const { values, positionals, tokens } = parseArgs({
@@ -47,7 +50,7 @@ function argumentsFor(args) {
   }
   if (positionals.length !== 1 || !positionals[0])
     throw new Error('Expected exactly one input WAV path.');
-  if (command !== 'inspect' && !values.out) throw new Error('Missing --out path.');
+  if (['render', 'spectrogram'].includes(command) && !values.out) throw new Error('Missing --out path.');
   if (command === 'render' && !values.masks) throw new Error('Missing --masks JSON path.');
   if ((values.time === undefined) !== (values.frequency === undefined))
     throw new Error('Specify both --time and --frequency.');
@@ -82,6 +85,17 @@ function argumentsFor(args) {
     fftSize,
     maxColumns,
     maxRows,
+    scanOptions:
+      command === 'scan'
+        ? {
+            fftSize,
+            minDuration: number('min-duration', SCAN_DEFAULTS.minDuration),
+            maxGap: number('gap', SCAN_DEFAULTS.maxGap),
+            prominenceDb: number('prominence', SCAN_DEFAULTS.prominenceDb),
+            minDbFS: number('min-db', SCAN_DEFAULTS.minDbFS),
+            limit: number('limit', SCAN_DEFAULTS.limit),
+          }
+        : null,
   };
 }
 
@@ -188,6 +202,7 @@ async function run(options) {
   if (output) await checkNewOutput(options);
   const { channels, ...track } = decodeWav(await readBounded(input, WAV_LIMITS.fileBytes, 'WAV input'));
   const { sampleRate } = track;
+  if (command === 'scan') return scanTones(channels, sampleRate, options.scanOptions);
   if (command === 'inspect') {
     const result = {
       ...track,

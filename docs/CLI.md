@@ -13,6 +13,8 @@ The first command reports the sample rate, frames per channel, number format and
 
 ## Apply a rectangle and save new audio
 
+To locate candidates in an unannotated recording, run `node tools/toneweft.mjs scan input.wav`. Each candidate includes measured time, frequency, dBFS, local prominence, coverage and one suggested mask. Running a scan leaves the input and the edit list untouched. See the [scan controls and measured example](SCAN.md).
+
 ```sh
 node tools/toneweft.mjs render assets/demo.wav --masks assets/demo.json --out copper-filtered.wav
 node tools/toneweft.mjs inspect copper-filtered.wav --time 3.25 --frequency 1500

@@ -14,6 +14,29 @@ const run = promisify(execFile);
 const cli = fileURLToPath(new URL('../tools/toneweft.mjs', import.meta.url));
 const demo = fileURLToPath(new URL('../assets/demo.wav', import.meta.url));
 const masks = fileURLToPath(new URL('../assets/demo.json', import.meta.url));
+test('scan reports measured intervals and proposed masks without writing or modifying audio', async (t) => {
+  const cwd = await temp(t),
+    file = join(cwd, 'unknown.wav');
+  const bytes = await readFile(demo);
+  await writeFile(file, bytes);
+  const result = await command(
+    ['scan', file, '--limit', '1', '--min-duration', '.7', '--min-db=-55'],
+    cwd,
+  );
+  const [top] = result.candidates;
+  assert.equal(result.candidates.length, 1);
+  assert.ok(result.totalCandidates >= 1 && Math.abs(top.frequency - 1500) < 1);
+  assert.ok(
+    Math.abs(top.start - 2) < 0.05 &&
+      Math.abs(top.end - 5) < 0.05 &&
+      top.mask.low < 1500 &&
+      top.mask.high > 1500,
+  );
+  assert.deepEqual(await readdir(cwd), ['unknown.wav']);
+  assert.ok(bytes.equals(await readFile(file)));
+  await assert.rejects(command(['scan', file, '--gap', '2']), failure(/maxGap/));
+  await assert.rejects(command(['scan', file, '--min-duration', '0']), failure(/minDuration/));
+});
 async function command(args, cwd) {
   const result = await run(process.execPath, [cli, ...args], { cwd, windowsHide: true, timeout: 20000 });
   assert.equal(result.stderr, '');

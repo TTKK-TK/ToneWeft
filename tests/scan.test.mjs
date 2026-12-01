@@ -12,6 +12,12 @@ const channel = (seconds, sample) =>
   Float32Array.from({ length: Math.round(seconds * sr) }, (_, i) => sample(i / sr, i));
 const detect = (channels, options = {}) => scanTones(channels, sr, { fftSize, ...options });
 const match = (result, hz) => result.candidates.filter((c) => Math.abs(c.frequency - hz) < stepHz / 2);
+test('a higher-resolution FFT detects low mains-frequency hum in a 48 kHz recording', () => {
+  const rate = 48000,
+    ch = Float32Array.from({ length: 2 * rate }, (_, i) => 0.22 * Math.sin((tau * 60 * i) / rate));
+  const result = scanTones([ch], rate, { fftSize: 4096 });
+  assert.ok(result.candidates.some((c) => Math.abs(c.frequency - 60) < 1 && c.duration > 1.8));
+});
 
 test('full-span off-bin sinusoid has calibrated power, correct bounds and a reversible mask suggestion', () => {
   const hz = 701.3,
@@ -128,4 +134,22 @@ test('blind scan independently recovers the authored demo frequency and onset/of
   }
   const level = 20 * Math.log10((2 * Math.hypot(s, c)) / n);
   assert.ok(Math.abs(top.meanDbFS - level) < 1);
+  const windows = [],
+    hop = 240,
+    width = 480;
+  for (let from = 0; from + width <= wav.frames; from += hop) {
+    let a = 0,
+      b = 0;
+    for (let i = 0; i < width; i++) {
+      const v = wav.channels[0][from + i],
+        phase = (tau * hz * i) / wav.sampleRate;
+      a += v * Math.sin(phase);
+      b += v * Math.cos(phase);
+    }
+    if (20 * Math.log10((2 * Math.hypot(a, b)) / width) > -25)
+      windows.push((from + width / 2) / wav.sampleRate);
+  }
+  assert.deepEqual([windows[0], windows.at(-1)], [2.01, 4.99]);
+  assert.equal(windows.length, 299);
+  assert.ok(Math.abs(top.start - windows[0]) < 0.03 && Math.abs(top.end - windows.at(-1)) < 0.03);
 });
