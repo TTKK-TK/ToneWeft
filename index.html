@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#17161d" />
+    <title>ToneWeft · 声音频谱编辑台</title>
+    <meta
+      name="description"
+      content="在频谱上框选一段噪声，试听原音与处理结果，导出 WAV。音频在本机浏览器内处理。"
+    />
+    <link rel="icon" href="./mark.svg" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header>
+      <div class="bar">
+        <a class="brand" href="#main"><img src="./mark.svg" alt="" />ToneWeft</a>
+        <nav>
+          <button id="help">怎样读谱</button><a href="https://github.com/TTKK-TK/ToneWeft">GitHub ↗</a>
+        </nav>
+      </div>
+    </header>
+    <main id="main">
+      <div class="intro">
+        <div>
+          <h1>声音频谱编辑台</h1>
+          <p>把那一声尖响框出来，听听拿掉它以后还剩什么。</p>
+        </div>
+        <div class="actions">
+          <button id="load" class="primary">打开 WAV</button
+          ><input type="file" id="file" accept=".wav,.wave,audio/wav" hidden /><button id="demo">
+            载入《铜阶》
+          </button>
+        </div>
+      </div>
+      <div class="workspace">
+        <section class="monitor">
+          <div class="monitorHead">
+            <div>
+              <h2 id="track">正在载入音频</h2>
+              <span id="metadata"></span>
+            </div>
+            <div class="seg" id="view">
+              <button data-view="before" aria-pressed="true">原始频谱</button
+              ><button data-view="after" aria-pressed="false">处理后</button>
+            </div>
+          </div>
+          <div id="plotWrap">
+            <canvas
+              id="spectrogram"
+              aria-label="频谱图，横轴为秒，纵轴为赫兹。下方数字输入可选定频带。"
+            ></canvas
+            ><canvas
+              id="overlay"
+              tabindex="0"
+              aria-label="在频谱上点击测量，拖动框选。方向键移动探针。"
+            ></canvas>
+          </div>
+          <div class="plotFoot">
+            <span class="scale">−95 <i></i> 0 dBFS</span
+            ><label
+              >频率范围
+              <select id="range">
+                <option value="4000">0–4 kHz</option>
+                <option value="2000">0–2 kHz</option>
+                <option value="all">全频</option>
+              </select></label
+            ><label
+              >FFT
+              <select id="fft">
+                <option>512</option>
+                <option selected>1024</option>
+                <option>2048</option>
+                <option>4096</option>
+              </select></label
+            >
+          </div>
+          <section class="transport">
+            <div class="playRow">
+              <div>
+                <h2>对照试听</h2>
+                <small id="listenLabel">原音</small>
+              </div>
+              <div class="seg" id="listen">
+                <button data-audio="before" aria-pressed="true">原音 A</button
+                ><button data-audio="after" aria-pressed="false">处理 B</button>
+              </div>
+            </div>
+            <canvas id="wave" aria-label="全曲波形"></canvas
+            ><audio controls preload="metadata" id="audio" aria-label="对照播放器"></audio>
+          </section>
+        </section>
+        <aside>
+          <section>
+            <h2>选区衰减</h2>
+            <p>在频谱上拖一个框，或在这里输入范围。</p>
+            <div class="fields">
+              <label>起点 / 秒<input id="start" type="number" min="0" step="any" value="2" /></label
+              ><label>终点 / 秒<input id="end" type="number" min="0" step="any" value="5" /></label
+              ><label>低频 / Hz<input id="low" type="number" min="0" step="any" value="1400" /></label
+              ><label>高频 / Hz<input id="high" type="number" min="0" step="any" value="1600" /></label>
+            </div>
+            <label class="gainLabel"
+              >衰减 <output id="gainText">−30 dB</output
+              ><input id="gain" type="range" min="-80" max="0" value="-30" /></label
+            ><button id="add" class="primary wide">加入处理</button>
+            <h3>已应用选区</h3>
+            <ol id="masks"></ol>
+            <div class="buttons">
+              <button id="undo" disabled>撤销</button><button id="redo" disabled>重做</button
+              ><button id="clear" disabled>清空</button>
+            </div>
+          </section>
+          <section class="probe">
+            <h2>频点测量</h2>
+            <p id="probeLoc">点击频谱选一个频点。</p>
+            <dl>
+              <div>
+                <dt>原音</dt>
+                <dd id="dbA">—</dd>
+              </div>
+              <div>
+                <dt>处理后</dt>
+                <dd id="dbB">—</dd>
+              </div>
+              <div>
+                <dt>变化</dt>
+                <dd id="dbChange">—</dd>
+              </div>
+            </dl>
+          </section>
+        </aside>
+      </div>
+      <p id="status" role="status">正在读取示例…</p>
+      <section class="exports">
+        <div>
+          <h2>导出处理结果</h2>
+          <p>WAV 保留原采样率和声道数，写为 16 位 PCM。选区也可以保存和复用。</p>
+        </div>
+        <div class="actions">
+          <button id="save" class="primary">下载 WAV ↓</button
+          ><button id="saveMasks">保存选区 JSON</button><button id="openMasks">导入选区</button
+          ><input type="file" id="maskFile" hidden accept=".json,application/json" />
+        </div>
+      </section>
+      <footer>
+        <span>ToneWeft</span><a href="./assets/demo.wav" download>下载原创示例 WAV</a
+        ><a href="https://github.com/TTKK-TK/ToneWeft">源码与测试 ↗</a>
+      </footer>
+    </main>
+    <dialog id="info">
+      <form method="dialog">
+        <h2>怎样找到这声尖响</h2>
+        <p>
+          示例《铜阶》从第 2 秒到第 5 秒有一道 1500 Hz
+          的持续音。原始频谱中，它是一条亮横线。切换到「处理后」，横线会变暗。
+        </p>
+        <p>
+          点击频谱读出该帧、该频点的电平。原音与处理后共用频率箱；画布每个显示格保留所覆盖频率和时间范围内的峰值。dBFS
+          以满幅正弦为参考。
+        </p>
+        <p>
+          用鼠标或手指框选要衰减的区域，再点「加入处理」。方向键移动探针。试听时可以随时切换
+          A、B，播放器会接着当前时间播放。
+        </p>
+        <button class="primary">返回编辑台</button>
+      </form>
+    </dialog>
+    <script type="module" src="./web/app.mjs"></script>
+  </body>
+</html>
